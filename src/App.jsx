@@ -564,7 +564,7 @@ function WelcomeScreen({
     <div className="flex min-h-screen items-center justify-center bg-[#f3f4f6] px-4 py-10">
       <div className="w-full max-w-[440px] rounded-xl border border-slate-200 bg-white px-8 py-10 text-center shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
         <h1 className="text-[22px] font-bold tracking-tight text-slate-900">
-          Apartados contables
+          
         </h1>
         <p className="mt-1.5 text-xs text-slate-500">
           Entre con su cuenta de Google.
