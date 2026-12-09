@@ -85,7 +85,17 @@ const ORDERED_GROUPS = [
   'Grupo 16',
   'Grupo 17',
 ];
-
+const ESSENTIAL_COLUMNS = [
+  'Asiento',
+  'Fecha',
+  'Fuente',
+  'Cuenta Contable',
+  'Referencia',
+  'Débito Dolar',
+  'Crédito Dolar',
+  'Débito VES',
+  'Crédito VES',
+];
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
 
 function loadGoogleIdentityScript() {
