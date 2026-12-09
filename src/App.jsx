@@ -1,4 +1,18 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+
+const ESSENTIAL_COLUMNS = [
+  'Asiento',
+  'Fecha',
+  'Fuente',
+  'Cuenta Contable',
+  'Descripción de Cuenta',
+  'Referencia',
+  'Débito Dolar',
+  'Crédito Dolar',
+  'Débito VES',
+  'Crédito VES',
+];
+
 const DEFAULT_CUENTAS = {
   '1.1.3.01.1.001': 'Cuentas por Cobrar Clientes Nacionales',
   '1.1.1.02.1.009': 'Bancos Nacionales Moneda Nacional',
@@ -23,10 +37,10 @@ const DEFAULT_CUENTAS = {
 };
 
 const COMPANIES = [
-  { id: 'febeca', name: 'Febeca', shortLabel: 'FEBECA', logo: '/logos/febeca.png', accent: 'text-sky-700' },
-  { id: 'beval', name: 'Beval', shortLabel: 'BEVAL', logo: '/logos/beval.png', accent: 'text-lime-700' },
-  { id: 'sillaca', name: 'Sillaca', shortLabel: 'SILLACA', logo: '/logos/sillaca.png', accent: 'text-pink-600' },
-  { id: 'prisma', name: 'Prisma', shortLabel: 'PRISMA', logo: '/logos/prisma.png', accent: 'text-slate-800' },
+  { id: 'febeca', name: 'Febeca', shortLabel: 'FEBECA', logo: '/logos/febeca.png', accent: 'text-neutral-700' },
+  { id: 'beval', name: 'Beval', shortLabel: 'BEVAL', logo: '/logos/beval.png', accent: 'text-neutral-700' },
+  { id: 'sillaca', name: 'Sillaca', shortLabel: 'SILLACA', logo: '/logos/sillaca.png', accent: 'text-neutral-600' },
+  { id: 'prisma', name: 'Prisma', shortLabel: 'PRISMA', logo: '/logos/prisma.png', accent: 'text-neutral-800' },
 ];
 
 const CONSOLIDATED_COMPANY = {
@@ -85,17 +99,7 @@ const ORDERED_GROUPS = [
   'Grupo 16',
   'Grupo 17',
 ];
-const ESSENTIAL_COLUMNS = [
-  'Asiento',
-  'Fecha',
-  'Fuente',
-  'Cuenta Contable',
-  'Referencia',
-  'Débito Dolar',
-  'Crédito Dolar',
-  'Débito VES',
-  'Crédito VES',
-];
+
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
 
 function loadGoogleIdentityScript() {
@@ -183,8 +187,9 @@ function parseNumber(val) {
   } else {
     s = s.replace(',', '.');
   }
-  const n = parseFloat(s);
-  return Number.isFinite(n) ? n : 0;
+  const n = Number(s);
+  if (!Number.isFinite(n)) throw new Error(`Importe inválido: ${val}`);
+  return n;
 }
 
 function formatDateDisplay(value) {
@@ -241,6 +246,8 @@ function mapRawRow(raw, catalog) {
   const creditoVES = parseNumber(pick('Crédito VES', 'Credito VES', 'Crédito Bs', 'Credito Bs', 'CreditoVES', 'CredVES'));
 
   return {
+    NIT: String(pick('NIT','RIF','Cliente')),
+    Usuario: String(pick('Usuario','Usuario Registro')),
     Asiento: asiento,
     Fecha: fecha,
     Fuente: fuente,
@@ -361,13 +368,17 @@ function analyzeEntries(rows, thresholdUsd = 5) {
     }
 
     const lineStates = lines.map((l) => {
-      if (isAnulado) return 'Conciliado (Anulado)';
+
       const refU = l.Referencia.toUpperCase();
       const cta = l['Cuenta Contable'].trim();
 
       if (!isBalancedUsd || !isBalancedVes) {
         return `Incidencia: Asiento descuadrado (USD: ${sumDebUsd.toFixed(2)}/${sumCredUsd.toFixed(2)} | VES: ${sumDebVes.toFixed(2)}/${sumCredVes.toFixed(2)}).`;
       }
+      if (!l.Asiento || !cta || !l.Fecha || !l.Fuente) return 'Incidencia: Datos esenciales incompletos.';
+      if (/PRECARGA ERRADA|NO CORRESPONDE/.test(refU)) return 'Incidencia: Referencia inválida; verificar documento original.';
+      if (isAnulado) return 'Incidencia: Posible reverso; verificar documento y contrapartida original.';
+      if (!l['Descripción de Cuenta']) return 'Incidencia: Cuenta sin identificar; validar catálogo.';
       if (grupo === 'Grupo 2' && !refU.includes('DIF') && !refU.includes('CAMBIO')) {
         return `Incidencia: Referencia '${l.Referencia}' no parece indicar Diferencial Cambiario.`;
       }
@@ -392,9 +403,7 @@ function analyzeEntries(rows, thresholdUsd = 5) {
     });
 
     const hasIncidencia = lineStates.some((st) => st.startsWith('Incidencia'));
-    const estadoGlobal = isAnulado
-      ? 'Conciliado (Anulado)'
-      : hasIncidencia
+    const estadoGlobal = hasIncidencia
       ? 'Incidencia (Revisar)'
       : 'Conciliado';
 
@@ -473,8 +482,8 @@ function CompanyMark({ company, failedLogos, onLogoError }) {
   if (!showFallback) {
     return (
       <img
-        src={company.logo}
-        alt={company.name}
+        src='/logos/prisma.png'
+        alt='PRISMA'
         onError={() => onLogoError(company.id)}
         className="h-9 max-w-[125px] object-contain"
       />
@@ -562,11 +571,11 @@ function WelcomeScreen({
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-[#f3f4f6] px-4 py-10">
-      <div className="w-full max-w-[440px] rounded-xl border border-slate-200 bg-white px-8 py-10 text-center shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
-        <h1 className="text-[22px] font-bold tracking-tight text-slate-900">
-          
+      <div className="w-full max-w-[440px] rounded-xl border border-neutral-200 bg-white px-8 py-10 text-center shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
+        <h1 className="text-[22px] font-bold tracking-tight text-neutral-900">
+          Apartados contables
         </h1>
-        <p className="mt-1.5 text-xs text-slate-500">
+        <p className="mt-1.5 text-xs text-neutral-500">
           Entre con su cuenta de Google.
         </p>
 
@@ -610,13 +619,13 @@ function WelcomeScreen({
         </button>
 
         {authError && (
-          <div className="mt-4 space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-left text-[11px] text-amber-900">
+          <div className="mt-4 space-y-2 rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-left text-[11px] text-neutral-900">
             <p className="font-medium">{authError}</p>
             {!GOOGLE_CLIENT_ID && (
               <button
                 type="button"
                 onClick={onContinueWithoutClientId}
-                className="font-semibold underline hover:text-amber-950"
+                className="font-semibold underline hover:text-neutral-950"
               >
                 Continuar en modo local sin Client ID
               </button>
@@ -638,38 +647,38 @@ function ChooseHouseScreen({
   const displayEmail = user?.email || 'usuario@google.com';
 
   return (
-    <div className="flex min-h-screen bg-[#f5f6f8] text-slate-900">
+    <div className="flex min-h-screen bg-[#f5f6f8] text-neutral-900">
       {/* Barra lateral izquierda */}
-      <aside className="flex w-56 shrink-0 flex-col justify-between border-r border-slate-200 bg-white px-5 py-6">
+      <aside className="flex w-56 shrink-0 flex-col justify-between border-r border-neutral-200 bg-white px-5 py-6">
         <div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-sm font-bold tracking-tight text-slate-900">
+            <span className="text-sm font-bold tracking-tight text-neutral-900">
               Apartados contables
             </span>
             <button
               type="button"
               onClick={onSignOut}
               title="Cerrar sesión"
-              className="flex h-6 w-6 items-center justify-center rounded border border-slate-200 text-xs text-slate-500 transition hover:bg-slate-50 hover:text-slate-800"
+              className="flex h-6 w-6 items-center justify-center rounded border border-neutral-200 text-xs text-neutral-500 transition hover:bg-neutral-50 hover:text-neutral-800"
             >
               &lsaquo;
             </button>
           </div>
         </div>
 
-        <div className="space-y-1.5 border-t border-slate-100 pt-4 text-xs">
+        <div className="space-y-1.5 border-t border-neutral-100 pt-4 text-xs">
           {user?.name && (
-            <p className="truncate font-medium text-slate-700" title={user.name}>
+            <p className="truncate font-medium text-neutral-700" title={user.name}>
               {user.name}
             </p>
           )}
-          <p className="truncate text-slate-500" title={displayEmail}>
+          <p className="truncate text-neutral-500" title={displayEmail}>
             {displayEmail}
           </p>
           <button
             type="button"
             onClick={onSignOut}
-            className="font-semibold text-slate-900 hover:underline"
+            className="font-semibold text-neutral-900 hover:underline"
           >
             Salir
           </button>
@@ -678,11 +687,11 @@ function ChooseHouseScreen({
 
       {/* Panel principal */}
       <div className="flex flex-1 flex-col">
-        <header className="flex h-14 items-center justify-between border-b border-slate-200 bg-white px-6">
-          <span className="text-sm font-semibold text-slate-800">Elegir casa</span>
+        <header className="flex h-14 items-center justify-between border-b border-neutral-200 bg-white px-6">
+          <span className="text-sm font-semibold text-neutral-800">Elegir casa</span>
           <span
             title="Seleccione la empresa contable con la que desea trabajar"
-            className="flex h-6 w-6 items-center justify-center rounded-full border border-slate-200 text-xs text-slate-500"
+            className="flex h-6 w-6 items-center justify-center rounded-full border border-neutral-200 text-xs text-neutral-500"
           >
             ?
           </span>
@@ -690,10 +699,10 @@ function ChooseHouseScreen({
 
         <main className="flex flex-1 flex-col items-center justify-center px-6 py-10">
           <div className="w-full max-w-4xl text-center">
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-[26px]">
+            <h1 className="text-2xl font-bold tracking-tight text-neutral-900 sm:text-[26px]">
               ¿Con qué casa va a trabajar?
             </h1>
-            <p className="mt-1.5 text-xs text-slate-500">
+            <p className="mt-1.5 text-xs text-neutral-500">
               Puede cambiarla luego en el selector «Casa» de arriba.
             </p>
 
@@ -703,7 +712,7 @@ function ChooseHouseScreen({
                   key={company.id}
                   type="button"
                   onClick={() => onSelectCompany(company.id)}
-                  className="group flex h-40 flex-col items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-6 shadow-[0_1px_4px_rgba(0,0,0,0.03)] transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md"
+                  className="group flex h-40 flex-col items-center justify-center rounded-xl border border-neutral-200 bg-white px-4 py-6 shadow-[0_1px_4px_rgba(0,0,0,0.03)] transition hover:-translate-y-0.5 hover:border-neutral-300 hover:shadow-md"
                 >
                   <div className="flex h-11 items-center justify-center">
                     <CompanyMark
@@ -712,7 +721,7 @@ function ChooseHouseScreen({
                       onLogoError={onLogoError}
                     />
                   </div>
-                  <span className="mt-3 text-xs font-medium text-slate-500 group-hover:text-slate-700">
+                  <span className="mt-3 text-xs font-medium text-neutral-500 group-hover:text-neutral-700">
                     Contabilidad
                   </span>
                 </button>
@@ -723,7 +732,7 @@ function ChooseHouseScreen({
               <button
                 type="button"
                 onClick={() => onSelectCompany(CONSOLIDATED_COMPANY.id)}
-                className="rounded-lg border border-slate-200 bg-white px-5 py-2.5 text-xs font-semibold text-slate-800 shadow-[0_1px_3px_rgba(0,0,0,0.03)] transition hover:border-slate-300 hover:bg-slate-50"
+                className="rounded-lg border border-neutral-200 bg-white px-5 py-2.5 text-xs font-semibold text-neutral-800 shadow-[0_1px_3px_rgba(0,0,0,0.03)] transition hover:border-neutral-300 hover:bg-neutral-50"
               >
                 Ver todas las casas juntas (consolidado)
               </button>
@@ -733,6 +742,25 @@ function ChooseHouseScreen({
       </div>
     </div>
   );
+}
+
+function buildRanges(rows) {
+  const eligible = rows.filter(r => r['Estado Global'] === 'Conciliado').map(r => {
+    const m = /^(CC)(\d+)$/.exec(r.Asiento); return m && Number.isSafeInteger(Number(m[2])) ? {id:r.Asiento, prefix:m[1], width:m[2].length, n:Number(m[2])} : null;
+  }).filter(Boolean).sort((a,b)=>a.prefix.localeCompare(b.prefix)||a.width-b.width||a.n-b.n);
+  const ranges=[]; let prev;
+  for(const x of eligible) { const last=ranges[ranges.length-1]; if(prev && prev.prefix===x.prefix && prev.width===x.width && x.n===prev.n+1) {last.Hasta=x.id;last.Cantidad++;} else ranges.push({Desde:x.id,Hasta:x.id,Cantidad:1}); prev=x; }
+  return ranges;
+}
+function WorkQueue({analysis,tab,company}) {
+  const [query,setQuery]=useState(''); const [page,setPage]=useState(0); const [message,setMessage]=useState('');
+  useEffect(()=>{setPage(0);setQuery('');setMessage('');},[tab,analysis]);
+  const ranges=useMemo(()=>buildRanges(analysis.correlativo),[analysis]);
+  const details=useMemo(()=>{const m=new Map();for(const l of analysis.detailLines){if(!m.has(l.Asiento))m.set(l.Asiento,[]);m.get(l.Asiento).push(l);}return m;},[analysis]);
+  const rows=analysis.correlativo.filter(r=>(tab==='Por revisar'?r._hasIncidencia:r['Estado Global']==='Conciliado') && JSON.stringify(r).toLowerCase().includes(query.toLowerCase()));
+  async function copy(text){try{await navigator.clipboard.writeText(text);setMessage('Copiado. Confirme la operación en SFL.');}catch{setMessage('No se pudo copiar; seleccione el texto manualmente.');}}
+  if(tab==='Mayorizar SFL') return <div className="space-y-4"><h2 className="text-xl font-bold">Rangos consecutivos para SFL</h2><p>Propuesta de prueba: excluye incidencias, reversos y códigos no CC. Verifique el paquete y los rangos antes de mayorizar.</p>{company==='consolidado'?<p>Seleccione una empresa individual para generar rangos.</p>:<><p>{ranges.length} rangos · {ranges.reduce((a,r)=>a+r.Cantidad,0)} asientos</p><button className="bg-black text-white rounded px-4 py-2" onClick={()=>copy(ranges.map(r=>`${r.Desde}\t${r.Hasta}`).join('\n'))}>Copiar todos los rangos</button><table className="w-full text-left"><thead><tr><th>Desde</th><th>Hasta</th><th>Cantidad</th><th>Acción</th></tr></thead><tbody>{ranges.map(r=><tr key={r.Desde} className="border-t"><td>{r.Desde}</td><td>{r.Hasta}</td><td>{r.Cantidad}</td><td><button className="underline p-2" onClick={()=>copy(`${r.Desde}\t${r.Hasta}`)}>Copiar</button></td></tr>)}</tbody></table></>}<p role="status">{message}</p></div>;
+  return <div className="space-y-3"><h2 className="text-xl font-bold">{tab} · {rows.length} asientos</h2><input className="border rounded p-2 w-full" placeholder="Buscar asiento, fuente o grupo" value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}}/>{rows.slice(page*30,page*30+30).map(r=>{const lines=details.get(r.Asiento)||[];const reasons=[...new Set(lines.map(l=>l.Estado).filter(x=>x.startsWith('Incidencia')))];return <details key={r.Asiento} className="border rounded p-3"><summary className="cursor-pointer font-semibold">{r.Asiento} · {r.Grupo} · USD {formatMoney(r['Total Asiento ($)'])} · {r.Fecha}</summary>{reasons.map(reason=><p key={reason} className="mt-2">{reason}</p>)}{reasons.length>0&&<p className="font-medium">Acción: verificar documento y contrapartidas en SFL; corregir si procede y volver a cargar el paquete.</p>}<div className="overflow-auto"><table className="w-full text-xs mt-3"><thead><tr>{['Cuenta Contable','Referencia','Fuente','NIT','Usuario','Débito Dolar','Crédito Dolar','Débito VES','Crédito VES'].map(k=><th key={k} className="text-left p-2">{k}</th>)}</tr></thead><tbody>{lines.map((l,i)=><tr key={i} className="border-t">{['Cuenta Contable','Referencia','Fuente','NIT','Usuario','Débito Dolar','Crédito Dolar','Débito VES','Crédito VES'].map(k=><td key={k} className="p-2">{l[k]}</td>)}</tr>)}</tbody></table></div></details>})}<div className="flex gap-4"><button disabled={!page} onClick={()=>setPage(p=>p-1)}>Anterior</button><span>Página {page+1} de {Math.max(1,Math.ceil(rows.length/30))}</span><button disabled={(page+1)*30>=rows.length} onClick={()=>setPage(p=>p+1)}>Siguiente</button></div></div>;
 }
 
 export default function App() {
@@ -768,7 +796,7 @@ export default function App() {
 
   const [rawRows, setRawRows] = useState([]);
   const [fileName, setFileName] = useState('');
-  const [activeTab, setActiveTab] = useState('Directorio');
+  const [activeTab, setActiveTab] = useState('Por revisar');
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [isExporting, setIsExporting] = useState(false);
@@ -799,6 +827,7 @@ export default function App() {
   }
 
   function handleSelectCompany(companyId, updateTitle = true) {
+    if (companyId !== selectedCompany) { setRawRows([]); setFileName(''); setStatusMsg(''); }
     setSelectedCompany(companyId);
     try {
       sessionStorage.setItem('paquete_cc_company', companyId);
@@ -809,6 +838,7 @@ export default function App() {
   }
 
   function handleOpenCompanyPicker() {
+    setRawRows([]); setFileName('');
     setSelectedCompany('');
     try {
       sessionStorage.removeItem('paquete_cc_company');
@@ -823,6 +853,7 @@ export default function App() {
       } catch (_) {}
     }
     setUser(null);
+    setRawRows([]); setFileName('');
     setSelectedCompany('');
     try {
       sessionStorage.removeItem('paquete_cc_google_user');
@@ -836,13 +867,16 @@ export default function App() {
 
   async function handleFileUpload(file) {
     if (!file) return;
+    setRawRows([]); setFileName('');
     setErrorMsg('');
     setStatusMsg('Leyendo archivo de Softland ERP...');
     try {
       const XLSX = await loadSheetJsFromCdn();
       const buffer = await file.arrayBuffer();
       const wb = XLSX.read(buffer, { type: 'array', cellDates: true });
-      const firstSheetName = wb.SheetNames[0];
+      const candidates = wb.SheetNames.filter(name => { const h = (XLSX.utils.sheet_to_json(wb.Sheets[name], {header:1, defval:''})[0] || []).map(normalizeHeader); return ESSENTIAL_COLUMNS.every(c => h.includes(normalizeHeader(c))); });
+      if (candidates.length !== 1) throw new Error('Se requiere una única hoja de movimientos SFL con las diez columnas originales. No cargue reportes agrupados.');
+      const firstSheetName = candidates[0];
       const ws = wb.Sheets[firstSheetName];
       const jsonRows = XLSX.utils.sheet_to_json(ws, { defval: '' });
 
@@ -850,9 +884,10 @@ export default function App() {
         throw new Error('La primera hoja del archivo está vacía.');
       }
 
+      jsonRows.forEach(r => mapRawRow(r, catalog));
       setRawRows(jsonRows);
       setFileName(file.name);
-      setActiveTab('Directorio');
+      setActiveTab('Por revisar');
       setStatusMsg(`Cargados ${jsonRows.length} registros desde "${file.name}" (${firstSheetName}).`);
     } catch (err) {
       setErrorMsg(err.message || 'Error al procesar el archivo.');
@@ -882,7 +917,9 @@ export default function App() {
       const XLSX = await loadSheetJsFromCdn();
       const buffer = await file.arrayBuffer();
       const wb = XLSX.read(buffer, { type: 'array' });
-      const firstSheetName = wb.SheetNames[0];
+      const candidates = wb.SheetNames.filter(name => { const h = (XLSX.utils.sheet_to_json(wb.Sheets[name], {header:1, defval:''})[0] || []).map(normalizeHeader); return ESSENTIAL_COLUMNS.every(c => h.includes(normalizeHeader(c))); });
+      if (candidates.length !== 1) throw new Error('Se requiere una única hoja de movimientos SFL con las diez columnas originales. No cargue reportes agrupados.');
+      const firstSheetName = candidates[0];
       const ws = wb.Sheets[firstSheetName];
       const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
 
@@ -960,6 +997,8 @@ export default function App() {
     try {
       const XLSX = await loadSheetJsFromCdn();
       const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(selectedCompany === 'consolidado' ? [] : buildRanges(analysis.correlativo)), 'Rangos SFL');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(analysis.detailLines.filter(l => l.Estado.startsWith('Incidencia'))), 'Por revisar');
 
       // 1. Hoja Directorio
       const dirAoa = [
@@ -1138,37 +1177,37 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
+    <div className="min-h-screen bg-neutral-50 text-neutral-900">
+      <header className="border-b border-neutral-200 bg-white">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-4">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-block rounded bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
+              <span className="inline-block rounded bg-neutral-50 px-2.5 py-0.5 text-xs font-semibold text-neutral-700">
                 Softland ERP · Paquete CC
               </span>
               {activeCompanyObj && (
-                <span className="inline-block rounded bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
+                <span className="inline-block rounded bg-neutral-100 px-2.5 py-0.5 text-xs font-semibold text-neutral-700">
                   Casa: {activeCompanyObj.name}
                 </span>
               )}
               {user?.email && (
-                <span className="inline-block rounded bg-slate-100 px-2.5 py-0.5 text-xs text-slate-600">
+                <span className="inline-block rounded bg-neutral-100 px-2.5 py-0.5 text-xs text-neutral-600">
                   {user.email}
                 </span>
               )}
             </div>
-            <h1 className="mt-1 text-xl font-bold text-slate-900">
-              Herramienta de Análisis de Paquete CC
+            <img src="/logos/prisma.png" alt="PRISMA" className="h-10 object-contain"/><h1 className="mt-1 text-xl font-bold text-neutral-900">
+              PRISMA | Conciliación CC V2
             </h1>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <label className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700">
-              <span className="text-slate-500">Casa:</span>
+            <label className="flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-neutral-700">
+              <span className="text-neutral-500">Casa:</span>
               <select
                 value={selectedCompany}
                 onChange={(e) => handleSelectCompany(e.target.value, true)}
-                className="bg-transparent font-semibold text-slate-900 focus:outline-none"
+                className="bg-transparent font-semibold text-neutral-900 focus:outline-none"
               >
                 {COMPANIES.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -1182,7 +1221,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleOpenCompanyPicker}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+              className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs font-semibold text-neutral-700 transition hover:bg-neutral-50"
             >
               Elegir casa
             </button>
@@ -1191,7 +1230,7 @@ export default function App() {
               type="button"
               onClick={handleExportExcel}
               disabled={!analysis.correlativo.length || isExporting}
-              className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+              className="rounded-lg bg-neutral-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-neutral-700 disabled:cursor-not-allowed disabled:bg-neutral-300"
             >
               {isExporting ? 'Generando Excel...' : 'Descargar Reporte (.xlsx)'}
             </button>
@@ -1201,7 +1240,7 @@ export default function App() {
 
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-6">
         {/* Carga y parámetros */}
-        <section className="grid gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm lg:grid-cols-3">
+        <section className="grid gap-4 rounded-xl border border-neutral-200 bg-white p-5 shadow-sm lg:grid-cols-3">
           <div
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
@@ -1209,15 +1248,15 @@ export default function App() {
               const f = e.dataTransfer.files?.[0];
               if (f) handleFileUpload(f);
             }}
-            className="flex flex-col items-center justify-center rounded-lg border-2 border-dashed border-slate-300 bg-slate-50 p-5 text-center transition hover:border-blue-400"
+            className="flex flex-col items-center justify-center rounded-lg border-2 border-dashed border-neutral-300 bg-neutral-50 p-5 text-center transition hover:border-neutral-400"
           >
-            <p className="text-sm font-semibold text-slate-800">
+            <p className="text-sm font-semibold text-neutral-800">
               Arrastra aquí el diario de Softland (.xlsx, .xls, .csv)
             </p>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-neutral-500">
               Columnas esenciales: {ESSENTIAL_COLUMNS.join(' · ')}
             </p>
-            <label className="mt-3 cursor-pointer rounded-md bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700">
+            <label className="mt-3 cursor-pointer rounded-md bg-neutral-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-neutral-700">
               Seleccionar archivo
               <input
                 type="file"
@@ -1227,26 +1266,26 @@ export default function App() {
               />
             </label>
             {fileName && (
-              <p className="mt-2 text-xs font-medium text-emerald-700">Archivo: {fileName}</p>
+              <p className="mt-2 text-xs font-medium text-neutral-700">Archivo: {fileName}</p>
             )}
           </div>
 
           <div className="space-y-3 lg:col-span-2">
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <label className="block text-xs font-semibold uppercase tracking-wider text-neutral-500">
                 Título del Encabezado del Reporte
               </label>
               <input
                 type="text"
                 value={reportTitle}
                 onChange={(e) => setReportTitle(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm focus:border-neutral-500 focus:outline-none"
               />
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <label className="block text-xs font-semibold uppercase tracking-wider text-neutral-500">
                   Umbral Limpieza Devoluciones / Ajustes (USD)
                 </label>
                 <input
@@ -1255,12 +1294,12 @@ export default function App() {
                   min="0"
                   value={thresholdUsd}
                   onChange={(e) => setThresholdUsd(parseFloat(e.target.value) || 0)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm focus:border-neutral-500 focus:outline-none"
                 />
               </div>
 
               <form onSubmit={handleAddCuenta} className="space-y-1.5">
-                <span className="block text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <span className="block text-xs font-semibold uppercase tracking-wider text-neutral-500">
                   Agregar / Actualizar Cuenta al Catálogo
                 </span>
                 <div className="flex gap-2">
@@ -1269,27 +1308,27 @@ export default function App() {
                     placeholder="Cuenta (ej. 1.1.3.01.1.001)"
                     value={newCuentaCode}
                     onChange={(e) => setNewCuentaCode(e.target.value)}
-                    className="w-40 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                    className="w-40 rounded-lg border border-neutral-300 px-2.5 py-1.5 text-xs"
                   />
                   <input
                     type="text"
                     placeholder="Descripción de cuenta"
                     value={newCuentaDesc}
                     onChange={(e) => setNewCuentaDesc(e.target.value)}
-                    className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                    className="flex-1 rounded-lg border border-neutral-300 px-2.5 py-1.5 text-xs"
                   />
                   <button
                     type="submit"
-                    className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-900"
+                    className="rounded-lg bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-neutral-900"
                   >
                     Guardar
                   </button>
                 </div>
                 <div className="flex items-center justify-between pt-1">
-                  <span className="text-[11px] text-slate-400">
+                  <span className="text-[11px] text-neutral-400">
                     Cuentas en catálogo: {Object.keys(catalog).length}
                   </span>
-                  <label className="cursor-pointer rounded-md border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">
+                  <label className="cursor-pointer rounded-md border border-neutral-300 bg-neutral-50 px-2.5 py-1 text-xs font-semibold text-neutral-700 transition hover:bg-neutral-100">
                     Cargar catálogo (.xlsx / .csv)
                     <input
                       type="file"
@@ -1302,46 +1341,46 @@ export default function App() {
               </form>
             </div>
 
-            {statusMsg && <p className="text-xs font-medium text-blue-700">{statusMsg}</p>}
-            {errorMsg && <p className="text-xs font-semibold text-red-600">{errorMsg}</p>}
+            {statusMsg && <p className="text-xs font-medium text-neutral-700">{statusMsg}</p>}
+            {errorMsg && <p className="text-xs font-semibold text-neutral-600">{errorMsg}</p>}
           </div>
         </section>
 
         {/* Tarjetas resumen */}
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <p className="text-xs font-medium text-slate-500">Asientos Analizados</p>
-            <p className="mt-1 text-2xl font-bold text-slate-900">{analysis.summary.totalAsientos}</p>
-            <p className="mt-0.5 text-xs text-slate-400">{analysis.summary.totalLineas} líneas</p>
+          <div className="rounded-xl border border-neutral-200 bg-white p-4 shadow-sm">
+            <p className="text-xs font-medium text-neutral-500">Asientos Analizados</p>
+            <p className="mt-1 text-2xl font-bold text-neutral-900">{analysis.summary.totalAsientos}</p>
+            <p className="mt-0.5 text-xs text-neutral-400">{analysis.summary.totalLineas} líneas</p>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <p className="text-xs font-medium text-slate-500">Conciliados</p>
-            <p className="mt-1 text-2xl font-bold text-emerald-600">{analysis.summary.conciliados}</p>
-            <p className="mt-0.5 text-xs text-slate-400">{analysis.summary.anulados} anulados</p>
+          <div className="rounded-xl border border-neutral-200 bg-white p-4 shadow-sm">
+            <p className="text-xs font-medium text-neutral-500">Conciliados</p>
+            <p className="mt-1 text-2xl font-bold text-neutral-600">{analysis.summary.conciliados}</p>
+            <p className="mt-0.5 text-xs text-neutral-400">{analysis.summary.anulados} anulados</p>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <p className="text-xs font-medium text-slate-500">Con Incidencias</p>
-            <p className="mt-1 text-2xl font-bold text-amber-600">{analysis.summary.incidencias}</p>
-            <p className="mt-0.5 text-xs text-slate-400">Requieren revisión</p>
+          <div className="rounded-xl border border-neutral-200 bg-white p-4 shadow-sm">
+            <p className="text-xs font-medium text-neutral-500">Con Incidencias</p>
+            <p className="mt-1 text-2xl font-bold text-neutral-600">{analysis.summary.incidencias}</p>
+            <p className="mt-0.5 text-xs text-neutral-400">Requieren revisión</p>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <p className="text-xs font-medium text-slate-500">Total Asientos ($)</p>
-            <p className="mt-1 text-xl font-bold text-slate-900">
+          <div className="rounded-xl border border-neutral-200 bg-white p-4 shadow-sm">
+            <p className="text-xs font-medium text-neutral-500">Total Asientos ($)</p>
+            <p className="mt-1 text-xl font-bold text-neutral-900">
               ${formatMoney(analysis.summary.totalUsd)}
             </p>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <p className="text-xs font-medium text-slate-500">Total Asientos (Bs)</p>
-            <p className="mt-1 text-xl font-bold text-slate-900">
+          <div className="rounded-xl border border-neutral-200 bg-white p-4 shadow-sm">
+            <p className="text-xs font-medium text-neutral-500">Total Asientos (Bs)</p>
+            <p className="mt-1 text-xl font-bold text-neutral-900">
               Bs. {formatMoney(analysis.summary.totalVes)}
             </p>
           </div>
         </section>
 
         {/* Pestañas estilo libro de Excel */}
-        <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
-          <div className="flex flex-wrap gap-1 border-b border-slate-200 bg-slate-50 p-2">
-            {['Directorio', 'Listado Correlativo', ...ORDERED_GROUPS].map((tab) => {
+        <section className="rounded-xl border border-neutral-200 bg-white shadow-sm">
+          <div className="flex flex-wrap gap-1 border-b border-neutral-200 bg-neutral-50 p-2">
+            {['Por revisar', 'Mayorizar SFL', 'Conciliados', 'Directorio', 'Listado Correlativo', ...ORDERED_GROUPS].map((tab) => {
               const isActive = activeTab === tab;
               const dirItem = analysis.directory.find((d) => d['Nombre de la Hoja'] === tab);
               const flagInc = dirItem?.Observaciones === 'Incidencia Encontrada';
@@ -1352,15 +1391,15 @@ export default function App() {
                   onClick={() => setActiveTab(tab)}
                   className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                     isActive
-                      ? 'bg-blue-600 text-white shadow-sm'
-                      : 'bg-white text-slate-700 hover:bg-slate-100'
+                      ? 'bg-black text-white shadow-sm'
+                      : 'bg-white text-neutral-700 hover:bg-neutral-100'
                   }`}
                 >
                   <span>{tab}</span>
                   {flagInc && (
                     <span
                       className={`h-2 w-2 rounded-full ${
-                        isActive ? 'bg-amber-200' : 'bg-amber-500'
+                        isActive ? 'bg-neutral-200' : 'bg-neutral-500'
                       }`}
                       title="Incidencia Encontrada"
                     />
@@ -1372,31 +1411,33 @@ export default function App() {
 
           <div className="p-5">
             {!analysis.correlativo.length ? (
-              <div className="py-12 text-center text-sm text-slate-500">
+              <div className="py-12 text-center text-sm text-neutral-500">
                 Carga un archivo exportado de Softland ERP (.xlsx, .xls o .csv) para visualizar el{' '}
                 <strong>Directorio</strong>, el <strong>Listado Correlativo</strong> y cada{' '}
                 <strong>Grupo</strong>.
               </div>
+            ) : ['Por revisar','Mayorizar SFL','Conciliados'].includes(activeTab) ? (
+              <WorkQueue analysis={analysis} tab={activeTab} company={selectedCompany}/>
             ) : activeTab === 'Directorio' ? (
               <div className="overflow-x-auto">
-                <h2 className="mb-3 text-base font-bold text-slate-800">{reportTitle}</h2>
+                <h2 className="mb-3 text-base font-bold text-neutral-800">{reportTitle}</h2>
                 <table className="w-full border-collapse text-left text-sm">
                   <thead>
-                    <tr className="bg-slate-800 text-white">
-                      <th className="border border-slate-700 px-3 py-2">Nombre de la Hoja</th>
-                      <th className="border border-slate-700 px-3 py-2">Descripción del Contenido</th>
-                      <th className="border border-slate-700 px-3 py-2">Observaciones</th>
-                      <th className="border border-slate-700 px-3 py-2 text-right">Asientos</th>
-                      <th className="border border-slate-700 px-3 py-2 text-right">Total ($)</th>
-                      <th className="border border-slate-700 px-3 py-2 text-right">Total (Bs)</th>
+                    <tr className="bg-neutral-800 text-white">
+                      <th className="border border-neutral-700 px-3 py-2">Nombre de la Hoja</th>
+                      <th className="border border-neutral-700 px-3 py-2">Descripción del Contenido</th>
+                      <th className="border border-neutral-700 px-3 py-2">Observaciones</th>
+                      <th className="border border-neutral-700 px-3 py-2 text-right">Asientos</th>
+                      <th className="border border-neutral-700 px-3 py-2 text-right">Total ($)</th>
+                      <th className="border border-neutral-700 px-3 py-2 text-right">Total (Bs)</th>
                     </tr>
                   </thead>
                   <tbody>
                     {analysis.directory.map((row) => {
                       const hasInc = row.Observaciones === 'Incidencia Encontrada';
                       return (
-                        <tr key={row['Nombre de la Hoja']} className="hover:bg-slate-50">
-                          <td className="border border-slate-200 px-3 py-2 font-semibold text-blue-700">
+                        <tr key={row['Nombre de la Hoja']} className="hover:bg-neutral-50">
+                          <td className="border border-neutral-200 px-3 py-2 font-semibold text-neutral-700">
                             <button
                               type="button"
                               onClick={() => setActiveTab(row['Nombre de la Hoja'])}
@@ -1405,27 +1446,27 @@ export default function App() {
                               {row['Nombre de la Hoja']}
                             </button>
                           </td>
-                          <td className="border border-slate-200 px-3 py-2">
+                          <td className="border border-neutral-200 px-3 py-2">
                             {row['Descripción del Contenido']}
                           </td>
-                          <td className="border border-slate-200 px-3 py-2">
+                          <td className="border border-neutral-200 px-3 py-2">
                             <span
                               className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                                 hasInc
-                                  ? 'bg-amber-100 text-amber-800'
-                                  : 'bg-emerald-100 text-emerald-800'
+                                  ? 'bg-neutral-100 text-neutral-800'
+                                  : 'bg-neutral-100 text-neutral-800'
                               }`}
                             >
                               {row.Observaciones}
                             </span>
                           </td>
-                          <td className="border border-slate-200 px-3 py-2 text-right">
+                          <td className="border border-neutral-200 px-3 py-2 text-right">
                             {row._asientos}
                           </td>
-                          <td className="border border-slate-200 px-3 py-2 text-right font-mono">
+                          <td className="border border-neutral-200 px-3 py-2 text-right font-mono">
                             {formatMoney(row._totalUsd)}
                           </td>
-                          <td className="border border-slate-200 px-3 py-2 text-right font-mono">
+                          <td className="border border-neutral-200 px-3 py-2 text-right font-mono">
                             {formatMoney(row._totalVes)}
                           </td>
                         </tr>
@@ -1436,21 +1477,21 @@ export default function App() {
               </div>
             ) : activeTab === 'Listado Correlativo' ? (
               <div className="overflow-x-auto">
-                <h2 className="mb-3 text-base font-bold text-slate-800">
+                <h2 className="mb-3 text-base font-bold text-neutral-800">
                   Listado Correlativo ({analysis.correlativo.length} asientos)
                 </h2>
                 <table className="w-full border-collapse text-left text-xs">
                   <thead>
-                    <tr className="bg-slate-800 text-white">
-                      <th className="border border-slate-700 px-2.5 py-2">Asiento</th>
-                      <th className="border border-slate-700 px-2.5 py-2">Estado Global</th>
-                      <th className="border border-slate-700 px-2.5 py-2">Grupo</th>
-                      <th className="border border-slate-700 px-2.5 py-2">Fecha</th>
-                      <th className="border border-slate-700 px-2.5 py-2">Fuente</th>
-                      <th className="border border-slate-700 px-2.5 py-2 text-right">
+                    <tr className="bg-neutral-800 text-white">
+                      <th className="border border-neutral-700 px-2.5 py-2">Asiento</th>
+                      <th className="border border-neutral-700 px-2.5 py-2">Estado Global</th>
+                      <th className="border border-neutral-700 px-2.5 py-2">Grupo</th>
+                      <th className="border border-neutral-700 px-2.5 py-2">Fecha</th>
+                      <th className="border border-neutral-700 px-2.5 py-2">Fuente</th>
+                      <th className="border border-neutral-700 px-2.5 py-2 text-right">
                         Total Asiento ($)
                       </th>
-                      <th className="border border-slate-700 px-2.5 py-2 text-right">
+                      <th className="border border-neutral-700 px-2.5 py-2 text-right">
                         Total Asiento (Bs)
                       </th>
                     </tr>
@@ -1461,33 +1502,33 @@ export default function App() {
                       return (
                         <tr
                           key={row.Asiento}
-                          className={isInc ? 'bg-amber-50/60 hover:bg-amber-50' : 'hover:bg-slate-50'}
+                          className={isInc ? 'bg-neutral-50/60 hover:bg-neutral-50' : 'hover:bg-neutral-50'}
                         >
-                          <td className="border border-slate-200 px-2.5 py-1.5 font-mono font-semibold">
+                          <td className="border border-neutral-200 px-2.5 py-1.5 font-mono font-semibold">
                             {row.Asiento}
                           </td>
-                          <td className="border border-slate-200 px-2.5 py-1.5">
+                          <td className="border border-neutral-200 px-2.5 py-1.5">
                             <span
                               className={`rounded px-2 py-0.5 font-semibold ${
                                 isInc
-                                  ? 'bg-amber-100 text-amber-800'
+                                  ? 'bg-neutral-100 text-neutral-800'
                                   : row['Estado Global'].includes('Anulado')
-                                  ? 'bg-slate-200 text-slate-700'
-                                  : 'bg-emerald-100 text-emerald-800'
+                                  ? 'bg-neutral-200 text-neutral-700'
+                                  : 'bg-neutral-100 text-neutral-800'
                               }`}
                             >
                               {row['Estado Global']}
                             </span>
                           </td>
-                          <td className="border border-slate-200 px-2.5 py-1.5">{row.Grupo}</td>
-                          <td className="border border-slate-200 px-2.5 py-1.5">{row.Fecha}</td>
-                          <td className="border border-slate-200 px-2.5 py-1.5 font-mono">
+                          <td className="border border-neutral-200 px-2.5 py-1.5">{row.Grupo}</td>
+                          <td className="border border-neutral-200 px-2.5 py-1.5">{row.Fecha}</td>
+                          <td className="border border-neutral-200 px-2.5 py-1.5 font-mono">
                             {row.Fuente}
                           </td>
-                          <td className="border border-slate-200 px-2.5 py-1.5 text-right font-mono">
+                          <td className="border border-neutral-200 px-2.5 py-1.5 text-right font-mono">
                             {formatMoney(row['Total Asiento ($)'])}
                           </td>
-                          <td className="border border-slate-200 px-2.5 py-1.5 text-right font-mono">
+                          <td className="border border-neutral-200 px-2.5 py-1.5 text-right font-mono">
                             {formatMoney(row['Total Asiento (Bs)'])}
                           </td>
                         </tr>
@@ -1498,39 +1539,39 @@ export default function App() {
               </div>
             ) : (
               <div className="space-y-6">
-                <h2 className="text-base font-bold text-slate-800">{GROUP_META[activeTab]?.title}</h2>
+                <h2 className="text-base font-bold text-neutral-800">{GROUP_META[activeTab]?.title}</h2>
                 {!activeGroupBlocks.length ? (
-                  <p className="text-sm text-slate-500">No hay asientos clasificados en {activeTab}.</p>
+                  <p className="text-sm text-neutral-500">No hay asientos clasificados en {activeTab}.</p>
                 ) : (
                   activeGroupBlocks.map((blk) => (
                     <div key={blk.subgrupo} className="space-y-2 overflow-x-auto">
-                      <h3 className="rounded bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-800">
+                      <h3 className="rounded bg-neutral-100 px-3 py-1.5 text-xs font-bold text-neutral-800">
                         {blk.subgrupo}
                       </h3>
                       <table className="w-full border-collapse text-left text-xs">
                         <thead>
-                          <tr className="bg-slate-700 text-white">
-                            <th className="border border-slate-600 px-2 py-1.5">Asiento</th>
-                            <th className="border border-slate-600 px-2 py-1.5">Fecha</th>
-                            <th className="border border-slate-600 px-2 py-1.5">Fuente</th>
-                            <th className="border border-slate-600 px-2 py-1.5">Cuenta Contable</th>
-                            <th className="border border-slate-600 px-2 py-1.5">
+                          <tr className="bg-neutral-700 text-white">
+                            <th className="border border-neutral-600 px-2 py-1.5">Asiento</th>
+                            <th className="border border-neutral-600 px-2 py-1.5">Fecha</th>
+                            <th className="border border-neutral-600 px-2 py-1.5">Fuente</th>
+                            <th className="border border-neutral-600 px-2 py-1.5">Cuenta Contable</th>
+                            <th className="border border-neutral-600 px-2 py-1.5">
                               Descripción de Cuenta
                             </th>
-                            <th className="border border-slate-600 px-2 py-1.5">Referencia</th>
-                            <th className="border border-slate-600 px-2 py-1.5 text-right">
+                            <th className="border border-neutral-600 px-2 py-1.5">Referencia</th>
+                            <th className="border border-neutral-600 px-2 py-1.5 text-right">
                               Débito Dolar
                             </th>
-                            <th className="border border-slate-600 px-2 py-1.5 text-right">
+                            <th className="border border-neutral-600 px-2 py-1.5 text-right">
                               Crédito Dolar
                             </th>
-                            <th className="border border-slate-600 px-2 py-1.5 text-right">
+                            <th className="border border-neutral-600 px-2 py-1.5 text-right">
                               Débito VES
                             </th>
-                            <th className="border border-slate-600 px-2 py-1.5 text-right">
+                            <th className="border border-neutral-600 px-2 py-1.5 text-right">
                               Crédito VES
                             </th>
-                            <th className="border border-slate-600 px-2 py-1.5">Estado</th>
+                            <th className="border border-neutral-600 px-2 py-1.5">Estado</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -1539,39 +1580,39 @@ export default function App() {
                             return (
                               <tr
                                 key={`${item.Asiento}-${idx}`}
-                                className={isInc ? 'bg-amber-50' : 'hover:bg-slate-50'}
+                                className={isInc ? 'bg-neutral-50' : 'hover:bg-neutral-50'}
                               >
-                                <td className="border border-slate-200 px-2 py-1 font-mono">
+                                <td className="border border-neutral-200 px-2 py-1 font-mono">
                                   {item.Asiento}
                                 </td>
-                                <td className="border border-slate-200 px-2 py-1">{item.Fecha}</td>
-                                <td className="border border-slate-200 px-2 py-1 font-mono">
+                                <td className="border border-neutral-200 px-2 py-1">{item.Fecha}</td>
+                                <td className="border border-neutral-200 px-2 py-1 font-mono">
                                   {item.Fuente}
                                 </td>
-                                <td className="border border-slate-200 px-2 py-1 font-mono">
+                                <td className="border border-neutral-200 px-2 py-1 font-mono">
                                   {item['Cuenta Contable']}
                                 </td>
-                                <td className="border border-slate-200 px-2 py-1">
+                                <td className="border border-neutral-200 px-2 py-1">
                                   {item['Descripción de Cuenta']}
                                 </td>
-                                <td className="border border-slate-200 px-2 py-1">
+                                <td className="border border-neutral-200 px-2 py-1">
                                   {item.Referencia}
                                 </td>
-                                <td className="border border-slate-200 px-2 py-1 text-right font-mono">
+                                <td className="border border-neutral-200 px-2 py-1 text-right font-mono">
                                   {formatMoney(item['Débito Dolar'])}
                                 </td>
-                                <td className="border border-slate-200 px-2 py-1 text-right font-mono">
+                                <td className="border border-neutral-200 px-2 py-1 text-right font-mono">
                                   {formatMoney(item['Crédito Dolar'])}
                                 </td>
-                                <td className="border border-slate-200 px-2 py-1 text-right font-mono">
+                                <td className="border border-neutral-200 px-2 py-1 text-right font-mono">
                                   {formatMoney(item['Débito VES'])}
                                 </td>
-                                <td className="border border-slate-200 px-2 py-1 text-right font-mono">
+                                <td className="border border-neutral-200 px-2 py-1 text-right font-mono">
                                   {formatMoney(item['Crédito VES'])}
                                 </td>
                                 <td
-                                  className={`border border-slate-200 px-2 py-1 font-medium ${
-                                    isInc ? 'text-amber-800' : 'text-emerald-700'
+                                  className={`border border-neutral-200 px-2 py-1 font-medium ${
+                                    isInc ? 'text-neutral-800' : 'text-neutral-700'
                                   }`}
                                 >
                                   {item.Estado}
@@ -1579,23 +1620,23 @@ export default function App() {
                               </tr>
                             );
                           })}
-                          <tr className="bg-slate-100 font-bold text-slate-900">
-                            <td colSpan={6} className="border border-slate-300 px-2 py-1.5 text-right">
+                          <tr className="bg-neutral-100 font-bold text-neutral-900">
+                            <td colSpan={6} className="border border-neutral-300 px-2 py-1.5 text-right">
                               TOTALES {blk.subgrupo}
                             </td>
-                            <td className="border border-slate-300 px-2 py-1.5 text-right font-mono">
+                            <td className="border border-neutral-300 px-2 py-1.5 text-right font-mono">
                               {formatMoney(blk.debUsd)}
                             </td>
-                            <td className="border border-slate-300 px-2 py-1.5 text-right font-mono">
+                            <td className="border border-neutral-300 px-2 py-1.5 text-right font-mono">
                               {formatMoney(blk.credUsd)}
                             </td>
-                            <td className="border border-slate-300 px-2 py-1.5 text-right font-mono">
+                            <td className="border border-neutral-300 px-2 py-1.5 text-right font-mono">
                               {formatMoney(blk.debVes)}
                             </td>
-                            <td className="border border-slate-300 px-2 py-1.5 text-right font-mono">
+                            <td className="border border-neutral-300 px-2 py-1.5 text-right font-mono">
                               {formatMoney(blk.credVes)}
                             </td>
-                            <td className="border border-slate-300 px-2 py-1.5" />
+                            <td className="border border-neutral-300 px-2 py-1.5" />
                           </tr>
                         </tbody>
                       </table>
