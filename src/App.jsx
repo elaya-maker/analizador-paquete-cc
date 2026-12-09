@@ -1,17 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import App from './App.jsx';
+import './index.css';
 
-const ESSENTIAL_COLUMNS = [
-  'Asiento',
-  'Fecha',
-  'Fuente',
-  'Cuenta Contable',
-  'Descripción de Cuenta',
-  'Referencia',
-  'Débito Dolar',
-  'Crédito Dolar',
-  'Débito VES',
-  'Crédito VES',
-];
+ReactDOM.createRoot(document.getElementById('root')).render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>
+);
 
 const DEFAULT_CUENTAS = {
   '1.1.3.01.1.001': 'Cuentas por Cobrar Clientes Nacionales',
