@@ -1,4 +1,4 @@
-import { pool, normalizeHouseId } from './_db.js';
+import { pool, normalizeHouseId } from './db.js';
 
 export default async function handler(req, res) {
   try {
