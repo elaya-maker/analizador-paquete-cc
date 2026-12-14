@@ -889,7 +889,24 @@ export default function App() {
       setFileName(file.name);
       setActiveTab('Por revisar');
       setStatusMsg(`Cargados ${jsonRows.length} registros desde "${file.name}" (${firstSheetName}).`);
-    } catch (err) {
+   fetch('/api/historial', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    house_id: selectedCompany,
+    archivo_nombre: file.name,
+    titulo_reporte: reportTitle || null,
+    asientos_total: 0,
+    lineas_total: jsonRows.length,
+    conciliados: 0,
+    incidencias: 0,
+    total_usd: 0,
+    total_ves: 0,
+    usuario_email: user?.email || null,
+  }),
+}).catch(() => {});
+    }
+      catch (err) {
       setErrorMsg(err.message || 'Error al procesar el archivo.');
       setStatusMsg('');
     }
