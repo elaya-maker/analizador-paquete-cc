@@ -20,12 +20,49 @@ export default async function handler(req, res) {
         return res.status(400).json({ error: 'Se requiere house_id' });
       }
 
-      const payload = body.payload || body;
+      const data = body.payload || body;
+      const archivoNombre = data.archivo_nombre ?? data.fileName ?? data.nombre_archivo ?? null;
+      if (!archivoNombre) {
+        return res.status(400).json({ error: 'Se requiere archivo_nombre' });
+      }
+
+      const tituloReporte = data.titulo_reporte ?? data.reportTitle ?? null;
+      const asientosTotal = Number(data.asientos_total ?? data.asientosAnalizados ?? 0);
+      const lineasTotal = Number(data.lineas_total ?? data.lineasAnalizadas ?? 0);
+      const conciliados = Number(data.conciliados ?? 0);
+      const incidencias = Number(data.incidencias ?? data.conIncidencias ?? 0);
+      const totalUsd = Number(data.total_usd ?? data.totalUsd ?? 0);
+      const totalVes = Number(data.total_ves ?? data.totalVes ?? 0);
+      const usuarioEmail = data.usuario_email ?? data.userEmail ?? data.email ?? null;
+
       const { rows } = await pool.query(
-        `INSERT INTO analisis_historial (house_id, resumen, created_at)
-         VALUES ($1, $2::jsonb, NOW())
+        `INSERT INTO analisis_historial (
+           house_id,
+           archivo_nombre,
+           titulo_reporte,
+           asientos_total,
+           lineas_total,
+           conciliados,
+           incidencias,
+           total_usd,
+           total_ves,
+           usuario_email,
+           created_at
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
          RETURNING *`,
-        [houseId, JSON.stringify(payload)]
+        [
+          houseId,
+          archivoNombre,
+          tituloReporte,
+          asientosTotal,
+          lineasTotal,
+          conciliados,
+          incidencias,
+          totalUsd,
+          totalVes,
+          usuarioEmail,
+        ]
       );
 
       return res.status(201).json({ registro: rows[0] });
